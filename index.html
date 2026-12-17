@@ -346,6 +346,8 @@ const CATEGORIES = {
   'Orion Bot': '#2B5FA8',
   'Jobs': '#4FA8C9',
   'Life Admin': '#E07B24',
+  'Children': '#E0568F',
+  'Finance': '#2AA198',
   'Other': '#6E6C67'
 };
 
@@ -1241,28 +1243,46 @@ async function addDiaryEntry(){
 /* --- Dictation (Web Speech API) --- */
 let diaryRec = null;
 let diaryListening = false;
+let diaryWatchdog = null;
 function setMicState(on){
   diaryListening = on;
   const btn = document.getElementById('diary-mic');
   if(btn){ btn.classList.toggle('listening', on); btn.title = on ? 'Stop dictation' : 'Dictate'; }
+  if(!on && diaryWatchdog){ clearTimeout(diaryWatchdog); diaryWatchdog = null; }
 }
 function stopDictation(){
-  if(diaryRec && diaryListening){ try{ diaryRec.stop(); }catch(e){} }
+  // Always reset the button, even if the browser never fires onend
+  if(diaryRec){ try{ diaryRec.abort(); }catch(e){ try{ diaryRec.stop(); }catch(e2){} } }
+  diaryRec = null;
+  setMicState(false);
+}
+function isIOSDevice(){
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 function toggleDictation(){
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if(!SR){
-    showError("Dictation isn't supported in this browser — use the microphone key on your keyboard instead.");
+  const ta = document.getElementById('diary-input');
+  if(diaryListening){ stopDictation(); return; }
+  // iPhone/iPad: the web speech API is unreliable in home-screen apps — use the keyboard's own mic key instead
+  if(isIOSDevice()){
+    ta.focus();
+    showToast('Tap the 🎤 mic key on your keyboard to dictate', null, null, 4500);
     return;
   }
-  if(diaryListening){ stopDictation(); return; }
-  const ta = document.getElementById('diary-input');
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){
+    ta.focus();
+    showError("Dictation isn't supported in this browser — use your keyboard's mic key instead.");
+    return;
+  }
   const base = ta.value;
   const rec = new SR();
   rec.lang = 'en-GB';
   rec.continuous = true;
   rec.interimResults = true;
+  let gotAudio = false;
+  rec.onstart = ()=>{ gotAudio = true; };
   rec.onresult = (e)=>{
+    gotAudio = true;
     let spoken = '';
     for(let i=0; i<e.results.length; i++) spoken += e.results[i][0].transcript;
     const sep = base && !/\s$/.test(base) && spoken && !/^\s/.test(spoken) ? ' ' : '';
@@ -1274,13 +1294,25 @@ function toggleDictation(){
     if(e.error === 'not-allowed' || e.error === 'service-not-allowed'){
       showError("Microphone access is blocked — allow it in your browser/site settings, or use your keyboard's mic key.");
     } else if(e.error !== 'no-speech' && e.error !== 'aborted'){
-      showError("Dictation stopped (" + e.error + "). You can tap the mic to try again.");
+      showError("Dictation stopped (" + e.error + "). Tap the mic to try again.");
     }
+    setMicState(false);
   };
   rec.onend = ()=>{ setMicState(false); };
   diaryRec = rec;
-  try{ rec.start(); setMicState(true); }
-  catch(err){ setMicState(false); showError("Couldn't start dictation — try again."); }
+  try{
+    rec.start();
+    setMicState(true);
+    // If nothing starts within 6s, give up instead of hanging
+    diaryWatchdog = setTimeout(()=>{
+      if(diaryListening && !gotAudio){
+        stopDictation();
+        ta.focus();
+        showError("Dictation didn't start — use your keyboard's mic key instead.");
+      }
+    }, 6000);
+  }
+  catch(err){ stopDictation(); showError("Couldn't start dictation — try your keyboard's mic key."); }
 }
 function handleDiaryEditKey(e){
   if(e.key === 'Escape'){ editingId = null; render(); }
