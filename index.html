@@ -112,6 +112,33 @@
   #camera-input{ display:none; }
 
   .focus-card{ background:var(--card); color:var(--ink); border-radius:var(--radius); padding:18px 16px; margin-bottom:14px; box-shadow:var(--shadow); border:1.5px solid var(--paper-line); }
+  .active-card{ background:var(--card); border-radius:var(--radius); padding:16px; margin-bottom:14px; box-shadow:var(--shadow); border:2px solid var(--marker-blue); }
+  .active-card.timeup{ border-color:var(--marker-red); animation:micPulse 1.2s ease-in-out infinite; }
+  .active-top{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+  .active-label{ font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--marker-blue); }
+  .active-card.timeup .active-label{ color:var(--marker-red); }
+  .active-time{ font-size:34px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1; }
+  .active-text{ font-size:18px; line-height:1.35; margin:6px 0 12px; word-break:break-word; }
+  .active-actions{ display:flex; gap:8px; }
+  .active-actions button{ flex:1; padding:10px; border-radius:10px; border:1.5px solid var(--paper-line); background:var(--paper); color:var(--ink); font-family:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+  .active-actions button.go{ background:var(--marker-blue); border-color:var(--marker-blue); color:#fff; }
+  .add-row #est-hours{ width:64px; padding:13px 8px; border-radius:var(--radius); border:1.5px solid var(--paper-line); background:var(--card); font-size:15px; font-family:inherit; color:var(--ink); outline:none; box-shadow:var(--shadow); text-align:center; }
+  .add-row #est-hours:focus{ border-color:var(--marker-blue); }
+  .ms-box{ margin-top:8px; display:flex; flex-direction:column; gap:8px; }
+  .ms-line{ display:flex; align-items:baseline; flex-wrap:wrap; gap:6px; font-size:13px; color:var(--ink-soft); }
+  .ms-logged{ font-size:20px; font-weight:700; color:var(--ink); font-variant-numeric:tabular-nums; }
+  .ms-est{ background:none; border:none; padding:0; font:inherit; color:var(--ink-soft); cursor:pointer; text-decoration:underline dotted; }
+  .ms-est-input{ width:64px; padding:4px 6px; border-radius:8px; border:1.5px solid var(--marker-blue); background:var(--paper); color:var(--ink); font-family:inherit; font-size:14px; }
+  .ms-bar{ height:8px; border-radius:6px; background:var(--paper-line); overflow:hidden; }
+  .ms-fill{ height:100%; background:var(--marker-blue); border-radius:6px; transition:width .3s ease; }
+  .ms-fill.over{ background:#B8860B; }
+  .ms-sprints{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .ms-sprints button{ padding:7px 12px; border-radius:10px; border:1.5px solid var(--marker-blue); background:transparent; color:var(--marker-blue); font-family:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+  .ms-sprints button:disabled{ opacity:0.35; cursor:not-allowed; }
+  .ms-sprints button.ghost{ border-color:var(--paper-line); color:var(--ink-faint); font-weight:600; }
+  .ms-flag{ font-size:12.5px; line-height:1.4; color:#B8860B; font-weight:600; }
+  .ms-summary{ font-size:13px; color:var(--ink-soft); margin:0 2px 12px; line-height:1.5; }
+  .ms-summary b{ color:var(--ink); }
   .focus-label{ display:flex; align-items:center; gap:6px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink-faint); margin-bottom:10px; }
   .focus-label svg{ width:14px; height:14px; fill:#E3A008; stroke:#E3A008; }
   .focus-row{ display:flex; align-items:center; gap:12px; }
@@ -272,6 +299,7 @@
   <div class="category-row" id="category-row"></div>
   <div class="add-row" id="add-row">
     <input type="text" id="task-input" placeholder="What needs doing?" autocomplete="off">
+    <input type="number" id="est-hours" inputmode="decimal" min="0.5" step="0.5" placeholder="hrs" title="Hours you think this will take" style="display:none">
     <button class="icon-btn" id="camera-btn" title="Photograph your whiteboard">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
     </button>
@@ -904,11 +932,16 @@ async function addTask(text){
   }
 
   if(currentView === 'quarterly'){
+    const estEl = document.getElementById('est-hours');
+    const estHours = parseFloat(estEl.value);
+    if(!(estHours > 0)){ showError("How many hours will it take? Add it in the hrs box."); return false; }
     const openOrders = tasks.filter(t=>!t.done && t.isQuarterly).map(getOrderValue);
     const newOrder = openOrders.length ? Math.min(...openOrders) - 1 : -Date.now();
-    const payload = { text: trimmed, done:false, completedAt:null, order:newOrder, focus:false, duration:'', dueAt: getQuarterEndDate().toISOString(), subtask:[], isAspiration:false, isWarning:false, isQuarterly:true };
+    const payload = { text: trimmed, done:false, completedAt:null, order:newOrder, focus:false, duration:'', dueAt: getQuarterEndDate().toISOString(), subtask:[], isAspiration:false, isWarning:false, isQuarterly:true, estHours, sprints:[] };
+    estEl.value = '';
     try{
       const record = await pb.collection(COLLECTION).create(payload);
+      if(!('estHours' in record) || !('sprints' in record)) showError('Add the estHours (Number) and sprints (JSON) fields in PocketBase, or hours will not save.');
       if(!tasks.find(t=>t.id===record.id)) tasks.unshift(record);
       render();
     }catch(e){
@@ -966,6 +999,8 @@ async function toggleTask(id){
   try{
     const record = await pb.collection(COLLECTION).update(id, payload);
     tasks = tasks.map(x=> x.id===id ? record : x);
+    if(newDone && activeTask && activeTask.id === id){ activeTask = null; saveActive(); }
+    if(newDone && sprintRun && sprintRun.id === id){ finishSprint(true); }
     render();
     if(newDone){
       const wasLinkedToTimer = timerSession && timerSession.linkedTaskId === id;
@@ -985,6 +1020,8 @@ async function deleteTask(id){
   const removed = tasks.find(t=>t.id===id);
   if(!removed) return;
   tasks = tasks.filter(t=>t.id!==id);
+  if(activeTask && activeTask.id === id){ activeTask = null; saveActive(); }
+  if(sprintRun && sprintRun.id === id){ sprintRun = null; saveSprint(); }
   render();
   showToast(
     removed.isWarning ? 'Entry deleted' : 'Task deleted',
@@ -993,7 +1030,7 @@ async function deleteTask(id){
         tasks.unshift(removed);
         if(removed._pending){
           const q = loadQueue();
-          q.push({ localId: removed.id, payload: { text:removed.text, done:removed.done, completedAt:removed.completedAt, order:removed.order, focus:removed.focus, duration:removed.duration, dueAt:removed.dueAt, isWarning:!!removed.isWarning, isAspiration:!!removed.isAspiration, isQuarterly:!!removed.isQuarterly, category:removed.category||'', subtask:removed.subtask||[] } });
+          q.push({ localId: removed.id, payload: { text:removed.text, done:removed.done, completedAt:removed.completedAt, order:removed.order, focus:removed.focus, duration:removed.duration, dueAt:removed.dueAt, isWarning:!!removed.isWarning, isAspiration:!!removed.isAspiration, isQuarterly:!!removed.isQuarterly, category:removed.category||'', subtask:removed.subtask||[], estHours:removed.estHours||0, sprints:removed.sprints||[] } });
           saveQueue(q);
         }
         render();
@@ -1391,6 +1428,8 @@ function render(){
   document.getElementById('add-row').style.display = currentView === 'warnings' ? 'none' : '';
   document.getElementById('diary-composer').style.display = currentView === 'warnings' ? 'block' : 'none';
   updateAddButtonState();
+  document.getElementById('est-hours').style.display = currentView === 'quarterly' ? '' : 'none';
+  document.getElementById('camera-btn').style.display = currentView === 'quarterly' ? 'none' : '';
 
   if(currentView === 'warnings'){
     if(sortableInstance){ sortableInstance.destroy(); sortableInstance = null; }
@@ -1434,8 +1473,10 @@ function render(){
     return;
   }
 
-  const focusTask = currentView === 'board' ? (allOpen.find(t=>t.focus) || null) : null;
+  const activeT = currentView === 'board' ? getActiveTaskRecord() : null;
+  const focusTask = currentView === 'board' ? (allOpen.find(t=>t.focus && !(activeT && activeT.id===t.id)) || null) : null;
   let restOpen = focusTask ? allOpen.filter(t=>t.id!==focusTask.id) : allOpen;
+  if(activeT) restOpen = restOpen.filter(t=>t.id!==activeT.id);
   const preLaneCount = restOpen.length;
   if(currentView === 'board'){
     if(categoryFilter){
@@ -1448,6 +1489,8 @@ function render(){
   const showFocusCard = focusTask;
 
   let html = '';
+  if(currentView === 'quarterly') html += milestoneSummary() + sprintCardHtml();
+  if(activeT) html += activeCard(activeT);
   if(showFocusCard) html += focusCard(focusTask);
 
   if(restOpen.length){
@@ -1476,6 +1519,223 @@ function render(){
   el.innerHTML = html;
   attachSortable();
 }
+
+/* --- Active task: pick one task, 20 minutes on the clock --- */
+const ACTIVE_MINUTES = 20;
+let activeTask = null;
+try{ activeTask = JSON.parse(localStorage.getItem('board-active') || 'null'); }catch(e){ activeTask = null; }
+let activeBeeped = !!(activeTask && activeTask.endsAt <= Date.now());
+function saveActive(){
+  try{
+    if(activeTask) localStorage.setItem('board-active', JSON.stringify(activeTask));
+    else localStorage.removeItem('board-active');
+  }catch(e){}
+}
+function getActiveTaskRecord(){
+  if(!activeTask) return null;
+  const t = tasks.find(x=>x.id===activeTask.id && !x.done);
+  if(!t && loaded){ activeTask = null; saveActive(); return null; }
+  return t || null;
+}
+function setActive(id){
+  const t = tasks.find(x=>x.id===id);
+  if(!t || t.done) return;
+  if(t._pending){ showError("Still syncing this one — try again in a moment."); return; }
+  activeTask = { id, endsAt: Date.now() + ACTIVE_MINUTES * 60000 };
+  activeBeeped = false;
+  saveActive();
+  render();
+}
+function restartActive(){
+  if(!activeTask) return;
+  activeTask.endsAt = Date.now() + ACTIVE_MINUTES * 60000;
+  activeBeeped = false;
+  saveActive();
+  render();
+}
+function clearActive(){
+  activeTask = null;
+  activeBeeped = true;
+  saveActive();
+  render();
+}
+function activeCard(t){
+  const remain = activeTask.endsAt - Date.now();
+  const up = remain <= 0;
+  return `
+    <div class="active-card ${up ? 'timeup' : ''}" id="active-card">
+      <div class="active-top">
+        <div class="active-label">${up ? "Time's up" : 'Active now'}</div>
+        <div class="active-time" id="active-countdown">${up ? '00:00' : formatMMSS(remain)}</div>
+      </div>
+      <div class="active-text">${escapeHtml(t.text)}</div>
+      <div class="active-actions">
+        <button class="go" onclick="toggleTask('${t.id}')">✓ Done</button>
+        ${up ? `<button onclick="restartActive()">+20 min</button>` : ''}
+        <button onclick="clearActive()">${up ? 'Drop it' : 'Stop'}</button>
+      </div>
+    </div>`;
+}
+function tickActive(){
+  if(!activeTask) return;
+  const remain = activeTask.endsAt - Date.now();
+  const cd = document.getElementById('active-countdown');
+  if(remain <= 0){
+    if(!activeBeeped){ activeBeeped = true; try{ playTimerBeep(); }catch(e){} render(); }
+    return;
+  }
+  if(cd) cd.textContent = formatMMSS(remain);
+}
+setInterval(tickActive, 1000);
+
+/* --- Milestone sprints: estimate hours, log focused sprints against them --- */
+const SPRINT_OPTIONS = [20, 25, 30];
+let sprintRun = null;
+try{ sprintRun = JSON.parse(localStorage.getItem('board-sprint') || 'null'); }catch(e){ sprintRun = null; }
+let sprintFinishing = false;
+let editingEstId = null;
+function saveSprint(){
+  try{
+    if(sprintRun) localStorage.setItem('board-sprint', JSON.stringify(sprintRun));
+    else localStorage.removeItem('board-sprint');
+  }catch(e){}
+}
+function sprintList(t){ return Array.isArray(t.sprints) ? t.sprints : []; }
+function sprintLoggedMins(t){ return sprintList(t).reduce((n,x)=> n + (Number(x.mins)||0), 0); }
+function fmtMins(mins){
+  if(mins < 60) return `${Math.round(mins)}m`;
+  return `${+(mins/60).toFixed(1)}h`;
+}
+function milestoneSummary(){
+  const ms = tasks.filter(t=>t.isQuarterly);
+  if(!ms.length) return '';
+  const now = new Date();
+  let month = 0;
+  ms.forEach(t=> sprintList(t).forEach(x=>{
+    const d = new Date(x.at);
+    if(d.getFullYear()===now.getFullYear() && d.getMonth()===now.getMonth()) month += Number(x.mins)||0;
+  }));
+  let togo = 0;
+  ms.filter(t=>!t.done).forEach(t=>{ togo += Math.max(0, (Number(t.estHours)||0)*60 - sprintLoggedMins(t)); });
+  return `<div class="ms-summary"><b>${fmtMins(month)}</b> logged this month · <b>${fmtMins(togo)}</b> still to go on open milestones</div>`;
+}
+function milestoneExtra(t){
+  const logged = sprintLoggedMins(t);
+  const est = Number(t.estHours) || 0;
+  const count = sprintList(t).length;
+  const over = est > 0 && logged >= est * 60;
+  const bar = est > 0 ? `<div class="ms-bar"><div class="ms-fill ${over?'over':''}" style="width:${Math.min(100, Math.round(logged/(est*60)*100))}%"></div></div>` : '';
+  const estPart = editingEstId === t.id
+    ? `<input type="number" inputmode="decimal" step="0.5" min="0.5" class="ms-est-input" id="est-input-${t.id}" value="${est||''}" onkeydown="if(event.key==='Enter'){this.blur();}" onblur="commitEst('${t.id}', this.value)">`
+    : `<button class="ms-est" onclick="event.stopPropagation(); startEditEst('${t.id}')">${est>0 ? 'of '+fmtMins(est*60)+' estimated' : '+ set hours'}</button>`;
+  let note = '';
+  if(t.done){
+    if(est>0) note = `<div class="ms-line">Finished in ${fmtMins(logged)} logged vs ${fmtMins(est*60)} estimated.</div>`;
+  } else if(over){
+    note = `<div class="ms-flag">Hours reached. Is the goal actually achieved? Tick it, or add more hours.</div>`;
+  }
+  const running = !!sprintRun;
+  const buttons = t.done ? '' : `<div class="ms-sprints">
+      ${SPRINT_OPTIONS.map(m=>`<button ${running?'disabled':''} onclick="startSprint('${t.id}',${m})">${m} min</button>`).join('')}
+      ${count ? `<button class="ghost" onclick="undoLastSprint('${t.id}')">Undo last</button>` : ''}
+    </div>`;
+  return `<div class="ms-box">
+    <div class="ms-line"><span class="ms-logged">${fmtMins(logged)}</span>${estPart}<span>· ${count} sprint${count===1?'':'s'}</span></div>
+    ${bar}${note}${buttons}
+  </div>`;
+}
+function startEditEst(id){
+  editingEstId = id; render();
+  const el = document.getElementById('est-input-'+id);
+  if(el){ el.focus(); el.select(); }
+}
+async function commitEst(id, val){
+  if(editingEstId !== id) return;
+  editingEstId = null;
+  const v = parseFloat(val);
+  const t = tasks.find(x=>x.id===id);
+  if(!t || !(v > 0) || v === Number(t.estHours)){ render(); return; }
+  if(t._pending){ showError("Still syncing this one — try again in a moment."); render(); return; }
+  try{
+    const record = await pb.collection(COLLECTION).update(id, { estHours: v });
+    if(!('estHours' in record)) showError('Add the estHours (Number) field in PocketBase first.');
+    tasks = tasks.map(x=> x.id===id ? record : x);
+  }catch(e){ showError("Couldn't save the estimate — check your connection."); }
+  render();
+}
+function startSprint(id, mins){
+  const t = tasks.find(x=>x.id===id);
+  if(!t || t.done) return;
+  if(t._pending){ showError("Still syncing this one — try again in a moment."); return; }
+  if(sprintRun){ showError("A sprint is already running."); return; }
+  sprintRun = { id, mins, startedAt: Date.now(), endsAt: Date.now() + mins*60000 };
+  saveSprint();
+  render();
+}
+async function logSprint(id, mins){
+  const t = tasks.find(x=>x.id===id);
+  if(!t) return false;
+  const sprints = [...sprintList(t), { at: new Date().toISOString(), mins }];
+  try{
+    const record = await pb.collection(COLLECTION).update(id, { sprints });
+    if(!('sprints' in record)){ showError('Add the sprints (JSON) field in PocketBase, or time will not save.'); return false; }
+    tasks = tasks.map(x=> x.id===id ? record : x);
+    return true;
+  }catch(e){
+    showError("Couldn't log that sprint — check your connection.");
+    return false;
+  }
+}
+async function finishSprint(early){
+  if(!sprintRun || sprintFinishing) return;
+  sprintFinishing = true;
+  const r = sprintRun;
+  const mins = early ? Math.min(r.mins, Math.floor((Date.now() - r.startedAt) / 60000)) : r.mins;
+  sprintRun = null; saveSprint();
+  if(mins >= 1){
+    const ok = await logSprint(r.id, mins);
+    if(ok) showToast(`Logged ${mins} min`, () => undoLastSprint(r.id), null, 6000);
+  }
+  sprintFinishing = false;
+  render();
+}
+function discardSprint(){
+  sprintRun = null; saveSprint(); render();
+}
+async function undoLastSprint(id){
+  const t = tasks.find(x=>x.id===id);
+  if(!t || !sprintList(t).length) return;
+  try{
+    const record = await pb.collection(COLLECTION).update(id, { sprints: sprintList(t).slice(0, -1) });
+    tasks = tasks.map(x=> x.id===id ? record : x);
+    render();
+  }catch(e){ showError("Couldn't undo — check your connection."); }
+}
+function sprintCardHtml(){
+  if(!sprintRun) return '';
+  const t = tasks.find(x=>x.id===sprintRun.id);
+  if(!t) return '';
+  return `
+    <div class="active-card" id="sprint-card">
+      <div class="active-top">
+        <div class="active-label">Sprint · ${sprintRun.mins} min</div>
+        <div class="active-time" id="sprint-countdown">${formatMMSS(sprintRun.endsAt - Date.now())}</div>
+      </div>
+      <div class="active-text">${escapeHtml(t.text)}</div>
+      <div class="active-actions">
+        <button class="go" onclick="finishSprint(true)">Finish &amp; log</button>
+        <button onclick="discardSprint()">Discard</button>
+      </div>
+    </div>`;
+}
+function tickSprint(){
+  if(!sprintRun || !loaded) return;
+  const remain = sprintRun.endsAt - Date.now();
+  if(remain <= 0){ try{ playTimerBeep(); }catch(e){} finishSprint(false); return; }
+  const cd = document.getElementById('sprint-countdown');
+  if(cd) cd.textContent = formatMMSS(remain);
+}
+setInterval(tickSprint, 1000);
 
 function focusCard(t){
   const textHtml = t.id === editingId
@@ -1525,6 +1785,7 @@ function taskRow(t){
     ? `<button class="duration-tag" style="border-color:${CATEGORIES[t.category]};color:${CATEGORIES[t.category]};" onclick="event.stopPropagation(); openCategoryMenu('${t.id}')"><span class="category-dot" style="background:${CATEGORIES[t.category]};margin-right:4px;"></span>${t.category}</button>`
     : (canHaveCategory ? `<button class="duration-tag" style="opacity:0.55;" onclick="event.stopPropagation(); openCategoryMenu('${t.id}')">+ category</button>` : ''));
   const metaHtml = (cdHtml || tagHtml || categoryHtml) ? `<div class="task-meta">${cdHtml}${tagHtml}${categoryHtml}</div>` : '';
+  const playHtml = (t.done || t.isAspiration || t.isWarning || t.isQuarterly) ? '' : `<div class="task-pin" onclick="setActive('${t.id}')" title="Start now — ${ACTIVE_MINUTES} min"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg></div>`;
   const pinHtml = (t.done || t.isAspiration || t.isWarning || t.isQuarterly) ? '' : `<div class="task-pin" onclick="setFocus('${t.id}')" title="Set as today's focus">${ICON_STAR_OUTLINE}</div>`;
   const stateClasses = [t.done?'done':'', t._pending?'pending':'', cd&&cd.state==='warning'?'warning':'', cd&&cd.state==='overdue'?'overdue':''].filter(Boolean).join(' ');
 
@@ -1537,8 +1798,8 @@ function taskRow(t){
         <div class="check" onclick="toggleTask('${t.id}')">
           <svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
         </div>
-        <div class="task-text-wrap">${textHtml}${metaHtml}${pendingLabel}${subtasksHtml(t, !t.done && t.duration !== '7h')}</div>
-        ${pinHtml}
+        <div class="task-text-wrap">${textHtml}${metaHtml}${pendingLabel}${t.isQuarterly ? milestoneExtra(t) : subtasksHtml(t, !t.done && t.duration !== '7h')}</div>
+        ${playHtml}${pinHtml}
         <div class="task-del" onclick="deleteTask('${t.id}')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </div>
@@ -1575,7 +1836,7 @@ mainContentEl.addEventListener('pointerdown', (e)=>{
   if(sortableDragActive) return;
   const taskEl = e.target.closest('.task');
   if(!taskEl) return;
-  if(e.target.closest('.drag-handle') || e.target.closest('.check') || e.target.closest('.task-del') || e.target.closest('.task-pin') || e.target.closest('.edit-input') || e.target.closest('.duration-tag') || e.target.closest('.subtasks')) return;
+  if(e.target.closest('.drag-handle') || e.target.closest('.check') || e.target.closest('.task-del') || e.target.closest('.task-pin') || e.target.closest('.edit-input') || e.target.closest('.duration-tag') || e.target.closest('.subtasks') || e.target.closest('.ms-box')) return;
   swipeState = { id: taskEl.dataset.id, startX: e.clientX, startY: e.clientY, el: taskEl, dragging: false };
 });
 mainContentEl.addEventListener('pointermove', (e)=>{
