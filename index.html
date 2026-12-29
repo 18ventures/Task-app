@@ -1737,6 +1737,22 @@ function tickSprint(){
 }
 setInterval(tickSprint, 1000);
 
+/* --- Show the running countdown in the browser tab title --- */
+function updateTabTitle(){
+  let title = 'Board';
+  if(loaded){
+    if(activeTask && getActiveTaskRecord()){
+      const r = activeTask.endsAt - Date.now();
+      title = r <= 0 ? "Time's up · Board" : `${formatMMSS(r)} · Board`;
+    } else if(sprintRun){
+      const r = sprintRun.endsAt - Date.now();
+      title = r <= 0 ? "Sprint done · Board" : `${formatMMSS(r)} sprint · Board`;
+    }
+  }
+  if(document.title !== title) document.title = title;
+}
+setInterval(updateTabTitle, 1000);
+
 function focusCard(t){
   const textHtml = t.id === editingId
     ? `<textarea class="edit-input" rows="1" id="edit-input-${t.id}" oninput="autoGrow(this)" onkeydown="handleEditKey(event,'${t.id}')" onblur="commitEdit('${t.id}', this.value)">${escapeHtml(t.text)}</textarea>`
