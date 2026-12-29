@@ -1524,7 +1524,14 @@ function render(){
 const ACTIVE_MINUTES = 20;
 let activeTask = null;
 try{ activeTask = JSON.parse(localStorage.getItem('board-active') || 'null'); }catch(e){ activeTask = null; }
-let activeBeeped = !!(activeTask && activeTask.endsAt <= Date.now());
+let activeBeeped = !!(activeTask && !activeTask.paused && activeTask.endsAt <= Date.now());
+function activeRemain(){ return activeTask.paused ? activeTask.remainMs : activeTask.endsAt - Date.now(); }
+function togglePauseActive(){
+  if(!activeTask) return;
+  if(activeTask.paused){ activeTask = { id: activeTask.id, endsAt: Date.now() + activeTask.remainMs }; }
+  else { const r = activeTask.endsAt - Date.now(); if(r <= 0) return; activeTask = { id: activeTask.id, paused: true, remainMs: r }; }
+  saveActive(); render();
+}
 function saveActive(){
   try{
     if(activeTask) localStorage.setItem('board-active', JSON.stringify(activeTask));
@@ -1560,24 +1567,25 @@ function clearActive(){
   render();
 }
 function activeCard(t){
-  const remain = activeTask.endsAt - Date.now();
+  const remain = activeRemain();
   const up = remain <= 0;
+  const paused = !!activeTask.paused;
   return `
     <div class="active-card ${up ? 'timeup' : ''}" id="active-card">
       <div class="active-top">
-        <div class="active-label">${up ? "Time's up" : 'Active now'}</div>
+        <div class="active-label">${up ? "Time's up" : paused ? 'Paused' : 'Active now'}</div>
         <div class="active-time" id="active-countdown">${up ? '00:00' : formatMMSS(remain)}</div>
       </div>
       <div class="active-text">${escapeHtml(t.text)}</div>
       <div class="active-actions">
         <button class="go" onclick="toggleTask('${t.id}')">✓ Done</button>
-        ${up ? `<button onclick="restartActive()">+20 min</button>` : ''}
+        ${up ? `<button onclick="restartActive()">+20 min</button>` : `<button onclick="togglePauseActive()">${paused ? 'Resume' : 'Pause'}</button>`}
         <button onclick="clearActive()">${up ? 'Drop it' : 'Stop'}</button>
       </div>
     </div>`;
 }
 function tickActive(){
-  if(!activeTask) return;
+  if(!activeTask || activeTask.paused) return;
   const remain = activeTask.endsAt - Date.now();
   const cd = document.getElementById('active-countdown');
   if(remain <= 0){
@@ -1690,7 +1698,8 @@ async function finishSprint(early){
   if(!sprintRun || sprintFinishing) return;
   sprintFinishing = true;
   const r = sprintRun;
-  const mins = early ? Math.min(r.mins, Math.floor((Date.now() - r.startedAt) / 60000)) : r.mins;
+  const left = r.paused ? r.remainMs : r.endsAt - Date.now();
+  const mins = early ? Math.max(0, Math.min(r.mins, Math.floor((r.mins*60000 - left) / 60000))) : r.mins;
   sprintRun = null; saveSprint();
   if(mins >= 1){
     const ok = await logSprint(r.id, mins);
@@ -1711,6 +1720,13 @@ async function undoLastSprint(id){
     render();
   }catch(e){ showError("Couldn't undo — check your connection."); }
 }
+function sprintRemain(){ return sprintRun.paused ? sprintRun.remainMs : sprintRun.endsAt - Date.now(); }
+function togglePauseSprint(){
+  if(!sprintRun) return;
+  if(sprintRun.paused){ sprintRun = { id: sprintRun.id, mins: sprintRun.mins, remainMs: sprintRun.remainMs, endsAt: Date.now() + sprintRun.remainMs }; }
+  else { const r = sprintRun.endsAt - Date.now(); if(r <= 0) return; sprintRun = { id: sprintRun.id, mins: sprintRun.mins, paused: true, remainMs: r }; }
+  saveSprint(); render();
+}
 function sprintCardHtml(){
   if(!sprintRun) return '';
   const t = tasks.find(x=>x.id===sprintRun.id);
@@ -1718,18 +1734,19 @@ function sprintCardHtml(){
   return `
     <div class="active-card" id="sprint-card">
       <div class="active-top">
-        <div class="active-label">Sprint · ${sprintRun.mins} min</div>
-        <div class="active-time" id="sprint-countdown">${formatMMSS(sprintRun.endsAt - Date.now())}</div>
+        <div class="active-label">${sprintRun.paused ? 'Paused · ' : 'Sprint · '}${sprintRun.mins} min</div>
+        <div class="active-time" id="sprint-countdown">${formatMMSS(sprintRemain())}</div>
       </div>
       <div class="active-text">${escapeHtml(t.text)}</div>
       <div class="active-actions">
         <button class="go" onclick="finishSprint(true)">Finish &amp; log</button>
+        <button onclick="togglePauseSprint()">${sprintRun.paused ? 'Resume' : 'Pause'}</button>
         <button onclick="discardSprint()">Discard</button>
       </div>
     </div>`;
 }
 function tickSprint(){
-  if(!sprintRun || !loaded) return;
+  if(!sprintRun || !loaded || sprintRun.paused) return;
   const remain = sprintRun.endsAt - Date.now();
   if(remain <= 0){ try{ playTimerBeep(); }catch(e){} finishSprint(false); return; }
   const cd = document.getElementById('sprint-countdown');
@@ -1742,11 +1759,11 @@ function updateTabTitle(){
   let title = 'Board';
   if(loaded){
     if(activeTask && getActiveTaskRecord()){
-      const r = activeTask.endsAt - Date.now();
-      title = r <= 0 ? "Time's up · Board" : `${formatMMSS(r)} · Board`;
+      const r = activeRemain();
+      title = activeTask.paused ? `Paused ${formatMMSS(r)} · Board` : (r <= 0 ? "Time's up · Board" : `${formatMMSS(r)} · Board`);
     } else if(sprintRun){
-      const r = sprintRun.endsAt - Date.now();
-      title = r <= 0 ? "Sprint done · Board" : `${formatMMSS(r)} sprint · Board`;
+      const r = sprintRemain();
+      title = sprintRun.paused ? `Paused ${formatMMSS(r)} · Board` : (r <= 0 ? "Sprint done · Board" : `${formatMMSS(r)} sprint · Board`);
     }
   }
   if(document.title !== title) document.title = title;
