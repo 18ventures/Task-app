@@ -123,6 +123,7 @@
   .active-actions button{ flex:1; padding:10px; border-radius:10px; border:1.5px solid var(--paper-line); background:var(--paper); color:var(--ink); font-family:inherit; font-size:14px; font-weight:600; cursor:pointer; }
   .active-actions button.go{ background:var(--marker-blue); border-color:var(--marker-blue); color:#fff; }
   .add-row #est-hours{ width:64px; padding:13px 8px; border-radius:var(--radius); border:1.5px solid var(--paper-line); background:var(--card); font-size:15px; font-family:inherit; color:var(--ink); outline:none; box-shadow:var(--shadow); text-align:center; }
+  .add-row #ms-month{ padding:0 8px; border-radius:var(--radius); border:1.5px solid var(--paper-line); background:var(--card); font-size:14px; font-family:inherit; color:var(--ink); outline:none; box-shadow:var(--shadow); }
   .add-row #est-hours:focus{ border-color:var(--marker-blue); }
   .ms-box{ margin-top:8px; display:flex; flex-direction:column; gap:8px; }
   .ms-line{ display:flex; align-items:baseline; flex-wrap:wrap; gap:6px; font-size:13px; color:var(--ink-soft); }
@@ -300,6 +301,7 @@
   <div class="add-row" id="add-row">
     <input type="text" id="task-input" placeholder="What needs doing?" autocomplete="off">
     <input type="number" id="est-hours" inputmode="decimal" min="0.5" step="0.5" placeholder="hrs" title="Hours you think this will take" style="display:none">
+    <select id="ms-month" title="Which month is this milestone for? Locked once added." style="display:none"></select>
     <button class="icon-btn" id="camera-btn" title="Photograph your whiteboard">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
     </button>
@@ -561,6 +563,22 @@ function getQuarterEndDate(){
   end.setHours(23, 59, 59, 999);
   return end;
 }
+function monthEndFor(offset){
+  const now = new Date();
+  const end = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
+  end.setHours(23, 59, 59, 999);
+  return end;
+}
+function fillMonthSelect(){
+  const sel = document.getElementById('ms-month');
+  if(sel.options.length) return;
+  const now = new Date();
+  for(let i=0;i<3;i++){
+    const d = new Date(now.getFullYear(), now.getMonth()+i, 1);
+    const label = d.toLocaleDateString(undefined, d.getFullYear()===now.getFullYear() ? { month:'short' } : { month:'short', year:'2-digit' });
+    sel.add(new Option(label, String(i)));
+  }
+}
 function formatQuarterCountdown(t){
   if(!t.dueAt) return null;
   const dueDate = new Date(t.dueAt);
@@ -571,7 +589,9 @@ function formatQuarterCountdown(t){
   }
   const daysLeft = Math.ceil(remainMs / DAY);
   const state = remainMs <= 3 * DAY ? 'warning' : 'normal'; // final stretch of the month
-  return { text: `${daysLeft}d left this month · ends ${dateLabel}`, state };
+  const sameMonth = dueDate.getFullYear()===new Date().getFullYear() && dueDate.getMonth()===new Date().getMonth();
+  const monthName = dueDate.toLocaleDateString(undefined, { month:'long' });
+  return { text: sameMonth ? `${daysLeft}d left this month · ends ${dateLabel}` : `${monthName} milestone · ends ${dateLabel}`, state };
 }
 async function carryQuarterlyForward(id){
   const t = tasks.find(x=>x.id===id);
@@ -938,7 +958,7 @@ async function addTask(text){
     if(!(estHours > 0)){ showError("How many hours will it take? Add it in the hrs box."); return false; }
     const openOrders = tasks.filter(t=>!t.done && t.isQuarterly).map(getOrderValue);
     const newOrder = openOrders.length ? Math.min(...openOrders) - 1 : -Date.now();
-    const payload = { text: trimmed, done:false, completedAt:null, order:newOrder, focus:false, duration:'', dueAt: getQuarterEndDate().toISOString(), subtask:[], isAspiration:false, isWarning:false, isQuarterly:true, estHours, sprints:[] };
+    const payload = { text: trimmed, done:false, completedAt:null, order:newOrder, focus:false, duration:'', dueAt: monthEndFor(parseInt(document.getElementById('ms-month').value || '0', 10)).toISOString(), subtask:[], isAspiration:false, isWarning:false, isQuarterly:true, estHours, sprints:[] };
     estEl.value = '';
     try{
       const record = await pb.collection(COLLECTION).create(payload);
@@ -1195,7 +1215,7 @@ function subtasksHtml(t, allowAdd){
 
 function startEdit(id){
   const t = tasks.find(t=>t.id===id);
-  if(t && t._pending) return;
+  if(t && (t._pending || t.isQuarterly)) return;
   editingId = id;
   render();
   setTimeout(()=>{ const inp = document.getElementById('edit-input-'+id); if(inp){ autoGrow(inp); inp.focus(); inp.select(); } }, 0);
@@ -1429,7 +1449,9 @@ function render(){
   document.getElementById('add-row').style.display = currentView === 'warnings' ? 'none' : '';
   document.getElementById('diary-composer').style.display = currentView === 'warnings' ? 'block' : 'none';
   updateAddButtonState();
+  fillMonthSelect();
   document.getElementById('est-hours').style.display = currentView === 'quarterly' ? '' : 'none';
+  document.getElementById('ms-month').style.display = currentView === 'quarterly' ? '' : 'none';
   document.getElementById('camera-btn').style.display = currentView === 'quarterly' ? 'none' : '';
 
   if(currentView === 'warnings'){
@@ -1448,6 +1470,7 @@ function render(){
     const aOverdue = isTaskOverdue(a) ? 0 : 1;
     const bOverdue = isTaskOverdue(b) ? 0 : 1;
     if(aOverdue !== bOverdue) return aOverdue - bOverdue;
+    if(currentView === 'quarterly' && a.dueAt !== b.dueAt) return new Date(a.dueAt) - new Date(b.dueAt);
     return getOrderValue(a) - getOrderValue(b);
   });
   const allDone = viewTasks.filter(t=>t.done).sort((a,b)=> new Date(b.completedAt||0) - new Date(a.completedAt||0));
@@ -1636,7 +1659,7 @@ function milestoneExtra(t){
   const bar = est > 0 ? `<div class="ms-bar"><div class="ms-fill ${over?'over':''}" style="width:${Math.min(100, Math.round(logged/(est*60)*100))}%"></div></div>` : '';
   const estPart = editingEstId === t.id
     ? `<input type="number" inputmode="decimal" step="0.5" min="0.5" class="ms-est-input" id="est-input-${t.id}" value="${est||''}" onkeydown="if(event.key==='Enter'){this.blur();}" onblur="commitEst('${t.id}', this.value)">`
-    : `<button class="ms-est" onclick="event.stopPropagation(); startEditEst('${t.id}')">${est>0 ? 'of '+fmtMins(est*60)+' estimated' : '+ set hours'}</button>`;
+    : (est>0 ? `<span>of ${fmtMins(est*60)} estimated</span>` : `<button class="ms-est" onclick="event.stopPropagation(); startEditEst('${t.id}')">+ set hours</button>`);
   let note = '';
   if(t.done){
     if(est>0) note = `<div class="ms-line">Finished in ${fmtMins(logged)} logged vs ${fmtMins(est*60)} estimated.</div>`;
@@ -1663,7 +1686,7 @@ async function commitEst(id, val){
   editingEstId = null;
   const v = parseFloat(val);
   const t = tasks.find(x=>x.id===id);
-  if(!t || !(v > 0) || v === Number(t.estHours)){ render(); return; }
+  if(!t || !(v > 0) || Number(t.estHours) > 0){ render(); return; }
   if(t._pending){ showError("Still syncing this one — try again in a moment."); render(); return; }
   try{
     const record = await pb.collection(COLLECTION).update(id, { estHours: v });
@@ -1796,7 +1819,7 @@ function focusCard(t){
 function taskRow(t){
   const textHtml = t.id === editingId
     ? `<textarea class="edit-input" rows="1" id="edit-input-${t.id}" oninput="autoGrow(this)" onkeydown="handleEditKey(event,'${t.id}')" onblur="commitEdit('${t.id}', this.value)">${escapeHtml(t.text)}</textarea>`
-    : `<div class="task-text" onclick="startEdit('${t.id}')">${escapeHtml(t.text)}</div>`;
+    : `<div class="task-text" ${t.isQuarterly ? 'style="cursor:default"' : `onclick="startEdit('${t.id}')"`}>${escapeHtml(t.text)}</div>`;
   const pendingLabel = t._pending ? `<div class="pending-label">Waiting to sync…</div>` : '';
   const cd = t.done ? null : getCountdownFor(t);
   const cdHtml = cd ? `<div class="countdown ${cd.state}">${cd.text}</div>` : '';
@@ -1807,9 +1830,7 @@ function taskRow(t){
         tagHtml = `<button class="duration-tag" onclick="event.stopPropagation(); carryAspirationForward('${t.id}')">Carry to next week →</button>`;
       }
     } else if(t.isQuarterly){
-      if(cd && cd.state === 'overdue'){
-        tagHtml = `<button class="duration-tag" onclick="event.stopPropagation(); carryQuarterlyForward('${t.id}')">Carry to next month →</button>`;
-      }
+      // Locked: a milestone can't be moved to another month. Complete it or delete it.
     } else if(t.duration && DURATIONS[t.duration]){
       tagHtml = `<button class="duration-tag" onclick="event.stopPropagation(); openDurationMenu('${t.id}')">${t.duration}</button>`;
     }
