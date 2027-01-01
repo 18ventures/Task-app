@@ -138,6 +138,12 @@
   .ms-sprints button:disabled{ opacity:0.35; cursor:not-allowed; }
   .ms-sprints button.ghost{ border-color:var(--paper-line); color:var(--ink-faint); font-weight:600; }
   .ms-flag{ font-size:12.5px; line-height:1.4; color:#B8860B; font-weight:600; }
+  .ms-board{ background:var(--card); border-radius:var(--radius); padding:12px 14px 6px; margin-bottom:14px; box-shadow:var(--shadow); border:1.5px solid var(--paper-line); }
+  .ms-board-head{ display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--marker-blue); cursor:pointer; margin-bottom:4px; }
+  .ms-board-head span:last-child{ color:var(--ink-faint); }
+  .ms-mini{ padding:10px 0; display:flex; flex-direction:column; gap:7px; }
+  .ms-mini + .ms-mini{ border-top:1px solid var(--paper-line); }
+  .ms-mini-text{ font-size:15.5px; line-height:1.35; cursor:pointer; word-break:break-word; }
   .ms-summary{ font-size:13px; color:var(--ink-soft); margin:0 2px 12px; line-height:1.5; }
   .ms-summary b{ color:var(--ink); }
   .focus-label{ display:flex; align-items:center; gap:6px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink-faint); margin-bottom:10px; }
@@ -1487,7 +1493,7 @@ function render(){
       : currentView === 'quarterly'
       ? { t: 'No monthly milestones yet.', s: "What are you actually trying to get true by the end of this month?" }
       : { t: 'Blank board.', s: "Type a task above, or snap a photo of your whiteboard to pull everything across." };
-    el.innerHTML = `
+    el.innerHTML = (currentView === 'board' ? sprintCardHtml() + boardMilestonesHtml() : '') + `
       <div class="empty">
         <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke-width="1.6"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         <div class="t">${emptyCopy.t}</div>
@@ -1513,8 +1519,10 @@ function render(){
 
   let html = '';
   if(currentView === 'quarterly') html += milestoneSummary() + sprintCardHtml();
+  if(currentView === 'board') html += sprintCardHtml();
   if(activeT) html += activeCard(activeT);
   if(showFocusCard) html += focusCard(focusTask);
+  if(currentView === 'board') html += boardMilestonesHtml();
 
   if(restOpen.length){
     html += `<div class="task-list">` + restOpen.map(taskRow).join('') + `</div>`;
@@ -1674,6 +1682,27 @@ function milestoneExtra(t){
     <div class="ms-line"><span class="ms-logged">${fmtMins(logged)}</span>${estPart}<span>· ${count} sprint${count===1?'':'s'}</span></div>
     ${bar}${note}${buttons}
   </div>`;
+}
+function boardMilestonesHtml(){
+  const endThis = monthEndFor(0).getTime();
+  const open = tasks.filter(t=> t.isQuarterly && !t.done && t.dueAt && new Date(t.dueAt).getTime() <= endThis)
+    .sort((a,b)=> new Date(a.dueAt) - new Date(b.dueAt) || getOrderValue(a) - getOrderValue(b));
+  if(!open.length) return '';
+  const daysLeft = Math.max(0, Math.ceil((endThis - Date.now()) / DAY));
+  const running = !!sprintRun;
+  const rows = open.map(t=>{
+    const logged = sprintLoggedMins(t);
+    const est = Number(t.estHours) || 0;
+    const over = est > 0 && logged >= est * 60;
+    const bar = est > 0 ? `<div class="ms-bar"><div class="ms-fill ${over?'over':''}" style="width:${Math.min(100, Math.round(logged/(est*60)*100))}%"></div></div>` : '';
+    return `<div class="ms-mini">
+      <div class="ms-mini-text" onclick="switchView('quarterly')">${escapeHtml(t.text)}</div>
+      <div class="ms-line"><span class="ms-logged" style="font-size:16px">${fmtMins(logged)}</span><span>${est>0 ? 'of '+fmtMins(est*60) : ''}</span>${over ? '<span class="ms-flag" style="font-size:12px">· hours reached, is it done?</span>' : ''}</div>
+      ${bar}
+      <div class="ms-sprints">${SPRINT_OPTIONS.map(m=>`<button ${running?'disabled':''} onclick="startSprint('${t.id}',${m})">${m} min</button>`).join('')}</div>
+    </div>`;
+  }).join('');
+  return `<div class="ms-board"><div class="ms-board-head" onclick="switchView('quarterly')"><span>Milestones · ${daysLeft}d left</span><span>All ›</span></div>${rows}</div>`;
 }
 function startEditEst(id){
   editingEstId = id; render();
