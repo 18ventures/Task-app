@@ -859,6 +859,7 @@ async function loadTasks(){
     subscribeRealtime();
     pruneOldDone();
     migrateRetired7wTasks();
+    moveOverdueMilestonesToJan27();
     flushQueue();
     checkElevenPM();
     checkWeeklyReview();
@@ -867,6 +868,23 @@ async function loadTasks(){
     loaded = true;
     render();
   }
+}
+
+// One-off (1 Jan 2027): milestones left overdue from December get a 31 Jan deadline.
+async function moveOverdueMilestonesToJan27(){
+  if(localStorage.getItem('board-ms-jan27-v1')) return;
+  const now = new Date();
+  if(now.getFullYear() !== 2027 || now.getMonth() !== 0) return;
+  const newDue = new Date(2027, 0, 31, 23, 59, 59, 999).toISOString();
+  const overdue = tasks.filter(t => t.isQuarterly && !t.done && t.dueAt && new Date(t.dueAt).getTime() < now.getTime() && !t._pending);
+  try{
+    for(const t of overdue){
+      const record = await pb.collection(COLLECTION).update(t.id, { dueAt: newDue });
+      tasks = tasks.map(x => x.id === t.id ? record : x);
+    }
+    localStorage.setItem('board-ms-jan27-v1', '1');
+    if(overdue.length) render();
+  }catch(e){}
 }
 
 async function migrateRetired7wTasks(){
